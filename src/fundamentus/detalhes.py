@@ -51,10 +51,15 @@ def get_papel(param):
 
 def get_detalhes_list(lst, max_workers=5, sleep_sec=0.1):
     """
-    Get detailed data for a given list
+    Get detailed data for a given list of tickers.
 
-    Input: list
-    Output: DataFrame
+    Input:
+      - lst: list of str (tickers)
+      - max_workers: int, default 5 (number of concurrent requests)
+      - sleep_sec: float, default 0.1 (delay in seconds after uncached requests)
+
+    Output:
+      - DataFrame
     """
 
     if not lst:
@@ -286,6 +291,13 @@ def list_papel_all():
 def get_papel_all(max_workers=5, sleep_sec=0.1):
     """
     Get detailed data for all available tickers.
+
+    Input:
+      - max_workers: int, default 5 (number of concurrent requests)
+      - sleep_sec: float, default 0.1 (delay in seconds after uncached requests)
+
+    Output:
+      - DataFrame
     """
     papeis = list_papel_all()
     return get_detalhes_list(papeis, max_workers=max_workers, sleep_sec=sleep_sec)
