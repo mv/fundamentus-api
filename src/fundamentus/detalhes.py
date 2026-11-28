@@ -13,6 +13,7 @@ from . import utils
 # from fundamentus.utils import from_pt_br
 # from fundamentus.utils import fmt_dec
 
+from concurrent.futures import ThreadPoolExecutor, as_completed
 import requests
 import requests_cache
 import pandas   as pd
@@ -48,7 +49,7 @@ def get_papel(param):
         return get_detalhes_papel(param)
 
 
-def get_detalhes_list(lst):
+def get_detalhes_list(lst, max_workers=5, sleep_sec=0.1):
     """
     Get detailed data for a given list
 
@@ -56,26 +57,36 @@ def get_detalhes_list(lst):
     Output: DataFrame
     """
 
-    result = pd.DataFrame()
+    if not lst:
+        return pd.DataFrame()
 
-    # build result for each get
-    for papel in lst:
-        logging.info('get list: [Papel: {}]'.format(papel))
-        df = get_detalhes_papel(papel)
-#       result = result.append(df)
-#       result = pd.concat([result, df], ignore_index=True)
-        result = pd.concat([result, df], ignore_index=False)
+    frames = []
+    with requests_cache.CachedSession() as session:
+        def _fetch(papel):
+            logging.info('get list: [Papel: {}]'.format(papel))
+            return get_detalhes_papel(papel, session=session, sleep_sec=sleep_sec)
 
-    # duplicate column (papel is the index already)
-    try:
-        result.drop('Papel', axis='columns', inplace=True)
-    except: # pragma: no cover
-        logging.error('drop column. Error=[{}].'.format(sys.exc_info()[1]))
+        with ThreadPoolExecutor(max_workers=max_workers) as executor:
+            futures = {executor.submit(_fetch, papel): papel for papel in lst}
+            for future in as_completed(futures):
+                papel = futures[future]
+                try:
+                    df = future.result()
+                    if df is not None and not df.empty:
+                        frames.append(df)
+                except Exception as exc:  # pragma: no cover
+                    logging.error('Erro ao coletar [Papel: {}]. Error=[{}].'.format(papel, exc))
+
+    if not frames:
+        return pd.DataFrame()
+
+    result = pd.concat(frames, ignore_index=False)
+    result.drop('Papel', axis='columns', inplace=True, errors='ignore')
 
     return result.sort_index()
 
 
-def get_detalhes_papel(papel):
+def get_detalhes_papel(papel, session=None, sleep_sec=0.5):
     """
     Get detailed data for a given 'papel'
 
@@ -85,7 +96,7 @@ def get_detalhes_papel(papel):
 
     ## raw
     logging.debug('1: get raw [{}]'.format(papel))
-    tables = get_detalhes_raw(papel)
+    tables = get_detalhes_raw(papel, session=session, sleep_sec=sleep_sec)
     if len(tables) == 5:
         pass
     else: # pragma: no cover
@@ -203,7 +214,7 @@ def get_detalhes_papel(papel):
     return result
 
 
-def get_detalhes_raw(papel='WEGE3'):
+def get_detalhes_raw(papel='WEGE3', session=None, sleep_sec=0.5):
     """
     Get RAW detailed data from fundamentus:
       URL:
@@ -217,24 +228,25 @@ def get_detalhes_raw(papel='WEGE3'):
     ## Busca avançada por empresa
     ##
     url = 'http://fundamentus.com.br/detalhes.php?papel={}'.format(papel)
-    hdr = {'User-agent': 'Mozilla/5.0 (Windows; U; Windows NT 6.1; rv:2.2) Gecko/20110201',
-           'Accept': 'text/html, text/plain, text/css, text/sgml, */*;q=0.01',
-           'Accept-Encoding': 'gzip, deflate',
-           }
+    hdr = {
+        'User-agent': 'Mozilla/5.0 (Windows; U; Windows NT 6.1; rv:2.2) Gecko/20110201',
+        'Accept': 'text/html, text/plain, text/css, text/sgml, */*;q=0.01',
+        'Accept-Encoding': 'gzip, deflate',
+    }
 
-    with requests_cache.enabled():
-        content = requests.get(url, headers=hdr)
+    if session is not None:
+        content = session.get(url, headers=hdr)
+    else:
+        with requests_cache.enabled():
+            content = requests.get(url, headers=hdr)
 
-        if content.from_cache:
-            logging.debug('.../detalhes.php?papel={}: [CACHED]'.format(papel))
-        else: # pragma: no cover
-            logging.debug('.../detalhes.php?papel={}: sleeping...'.format(papel))
-            time.sleep(.500) # 500 ms
+    if getattr(content, 'from_cache', False):
+        logging.debug('.../detalhes.php?papel={}: [CACHED]'.format(papel))
+    elif sleep_sec > 0:  # pragma: no cover
+        logging.debug('.../detalhes.php?papel={}: sleeping...'.format(papel))
+        time.sleep(sleep_sec)
 
-    ## parse
-    tables_html = pd.read_html(io.StringIO(content.text), decimal=",", thousands='.')
-
-    return tables_html
+    return pd.read_html(io.StringIO(content.text), decimal=",", thousands='.')
 
 
 def list_papel_all():
@@ -270,6 +282,13 @@ def list_papel_all():
     logging.info('members in list = {}'.format(len(lst)))
 
     return lst
+
+def get_papel_all(max_workers=5, sleep_sec=0.1):
+    """
+    Get detailed data for all available tickers.
+    """
+    papeis = list_papel_all()
+    return get_detalhes_list(papeis, max_workers=max_workers, sleep_sec=sleep_sec)
 
 
 ## res:[

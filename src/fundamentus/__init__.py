@@ -13,6 +13,7 @@ __all__ = [
         'get_resultado',
         'get_resultado_raw',
         'get_papel',
+        'get_papel_all',
         'list_papel_setor',
         ]
 
@@ -26,6 +27,7 @@ from fundamentus.detalhes   import get_papel
 from fundamentus.detalhes   import get_detalhes_papel
 from fundamentus.detalhes   import get_detalhes_raw
 from fundamentus.detalhes   import list_papel_all
+from fundamentus.detalhes   import get_papel_all
 
 from fundamentus.setor      import get_setor_id
 from fundamentus.setor      import list_papel_setor
