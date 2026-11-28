@@ -148,3 +148,41 @@ def test_list_papel_all__in(each_papel):
     assert each_papel in lst
 
 
+def test_get_detalhes_list__empty():
+    # GIVEN calling 'get_detalhes_list()' with an empty list
+    # THEN  it must return an empty DataFrame
+    df = detalhes.get_detalhes_list([])
+    assert isinstance(df, pd.DataFrame)
+    assert df.empty
+
+
+def test_get_papel_all(monkeypatch):
+    # GIVEN 'list_papel_all()' returning a known subset of tickers
+    # WHEN  calling 'get_papel_all()'
+    # THEN  it must return the sorted DataFrame with those tickers
+    monkeypatch.setattr(detalhes, 'list_papel_all', lambda: ['WEGE3', 'ITSA4'])
+
+    df = detalhes.get_papel_all(max_workers=2, sleep_sec=0)
+
+    assert len(df) == 2
+    assert list(df.index) == ['ITSA4', 'WEGE3']
+    assert 'Papel' not in df.columns
+
+
+def test_get_detalhes_list__ignores_failed_papel(monkeypatch):
+    # GIVEN a list containing a valid ticker and one that raises an error
+    # WHEN  calling 'get_detalhes_list()'
+    # THEN  it must skip the failing ticker and still return the valid one
+    real_get = detalhes.get_detalhes_papel
+
+    def _mock_get(papel, session=None, sleep_sec=0.5):
+        if papel == 'INVALIDO99':
+            raise RuntimeError('simulated failure')
+        return real_get(papel, session=session, sleep_sec=sleep_sec)
+
+    monkeypatch.setattr(detalhes, 'get_detalhes_papel', _mock_get)
+
+    df = detalhes.get_detalhes_list(['WEGE3', 'INVALIDO99'], max_workers=2, sleep_sec=0)
+
+    assert len(df) == 1
+    assert df.index[0] == 'WEGE3'
